@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+
+set -e
+
+echo "=== Tokyo Night Light Setup with Keybindings ==="
+
+# Проверка root
+if [[ $EUID -ne 0 ]]; then
+    echo "[!] Запусти скрипт так: sudo ./tokyo-night-light.sh"
+    exit 1
+fi
+
+USER_NAME=${SUDO_USER:-$USER}
+HOME_DIR=$(eval echo "~$USER_NAME")
+
+echo "[1/6] Установка Hyprland, Waybar, Kitty и SDDM..."
+pacman -S --needed hyprland waybar kitty sddm --noconfirm
+
+echo "[2/6] Проверка yay..."
+if ! command -v yay &> /dev/null; then
+    echo "[i] yay не найден. Устанавливаю..."
+    pacman -S --needed git base-devel --noconfirm
+    sudo -u $USER_NAME git clone https://aur.archlinux.org/yay.git /tmp/yay
+    cd /tmp/yay
+    sudo -u $USER_NAME makepkg -si --noconfirm
+fi
+
+echo "[3/6] Установка темы SDDM Tokyo Night..."
+sudo -u $USER_NAME yay -S sddm-tokyo-night-theme-git --noconfirm
+
+echo "[4/6] Создание /etc/sddm.conf если нужно и включение темы..."
+if [[ ! -f /etc/sddm.conf ]]; then
+    sddm --example-config > /etc/sddm.conf
+fi
+
+sed -i '/^\[Theme\]/,/^\[/{s/^Current=.*/Current=tokyo-night/}' /etc/sddm.conf
+if ! grep -q "\[Theme\]" /etc/sddm.conf; then
+    echo -e "\n[Theme]\nCurrent=tokyo-night" >> /etc/sddm.conf
+fi
+
+systemctl enable sddm --now
+
+echo "[5/6] Настройка конфигурации Hyprland с горячими клавишами..."
+mkdir -p "$HOME_DIR/.config/hypr"
+HYPR_CONF="$HOME_DIR/.config/hypr/hyprland.conf"
+
+cat > "$HYPR_CONF" <<EOL
+# Tokyo Night Light minimal Hyprland config with keybindings
+
+monitor=*
+dpi=96
+general:refreshRate=60
+
+# ГОРЯЧИЕ КЛАВИШИ
+bind=SUPER+RETURN,exec,kitty
+bind=SUPER+Q,closewindow
+bind=SUPER+F,togglefloating
+bind=SUPER+H,moveleft
+bind=SUPER+L,moveright
+bind=SUPER+J,movedown
+bind=SUPER+K,moveup
+bind=SUPER+SHIFT+H,resizeleft
+bind=SUPER+SHIFT+L,resizeright
+bind=SUPER+SHIFT+J,resizedown
+bind=SUPER+SHIFT+K,resizeup
+bind=SUPER+D,exec,rofi -show drun
+bind=SUPER+TAB,windowtogglefocus
+bind=SUPER+SPACE,togglefullscreen
+
+# WORKSPACES
+workspace=1,1
+workspace=2,2
+workspace=3,3
+workspace=4,4
+bind=SUPER+1,workspace 1
+bind=SUPER+2,workspace 2
+bind=SUPER+3,workspace 3
+bind=SUPER+4,workspace 4
+
+# ANIMATIONS
+animation=fade:200ms
+EOL
+
+sudo chown -R $USER_NAME:$USER_NAME "$HOME_DIR/.config/hypr"
+
+echo "[6/6] Настройка Waybar..."
+mkdir -p "$HOME_DIR/.config/waybar"
+cat > "$HOME_DIR/.config/waybar/config" <<EOL
+{
+    "layer": "top",
+    "position": "top",
+    "modules-left": ["sway/workspaces"],
+    "modules-center": ["clock"],
+    "modules-right": ["battery", "pulseaudio", "network"]
+}
+EOL
+cat > "$HOME_DIR/.config/waybar/style.css" <<EOL
+* {
+    background: #1a1b26;
+    color: #7aa2f7;
+    font: 10px "JetBrains Mono";
+}
+EOL
+sudo chown -R $USER_NAME:$USER_NAME "$HOME_DIR/.config/waybar"
+
+echo "=== ГОТОВО! ==="
+echo "Перезагрузи систему, чтобы Tokyo Night Light + горячие клавиши заработали."
